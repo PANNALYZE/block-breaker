@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>ブロック崩しゲーム</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #0d0d1a;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      font-family: 'Segoe UI', sans-serif;
+      color: #fff;
+    }
+    h1 {
+      font-size: 2rem;
+      margin-bottom: 12px;
+      letter-spacing: 4px;
+      color: #00e5ff;
+      text-shadow: 0 0 10px #00e5ff88;
+    }
+    #info {
+      display: flex;
+      gap: 40px;
+      margin-bottom: 12px;
+      font-size: 1.1rem;
+    }
+    #info span { color: #ffd700; font-weight: bold; }
+    canvas {
+      border: 2px solid #00e5ff55;
+      border-radius: 4px;
+      box-shadow: 0 0 30px #00e5ff33;
+      background: #0a0a18;
+      display: block;
+    }
+    #msg {
+      margin-top: 14px;
+      font-size: 1.1rem;
+      color: #aaa;
+      min-height: 1.4em;
+    }
+    #restartBtn {
+      margin-top: 10px;
+      padding: 10px 30px;
+      background: #00e5ff22;
+      border: 2px solid #00e5ff;
+      border-radius: 6px;
+      color: #00e5ff;
+      font-size: 1rem;
+      cursor: pointer;
+      display: none;
+      transition: background 0.2s;
+    }
+    #restartBtn:hover { background: #00e5ff44; }
+  </style>
+</head>
+<body>
+  <h1>BLOCK BREAKER</h1>
+  <div id="info">
+    スコア: <span id="scoreVal">0</span>
+    &nbsp;&nbsp;ライフ: <span id="lifeVal">3</span>
+    &nbsp;&nbsp;レベル: <span id="levelVal">1</span>
+  </div>
+  <canvas id="gameCanvas" width="600" height="450"></canvas>
+  <div id="msg">← → キーまたはマウスでパドルを動かそう！</div>
+  <button id="restartBtn" onclick="restartGame()">もう一度プレイ</button>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+const W = canvas.width;
+const H = canvas.height;
+
+// ゲーム状態
+let score, lives, level, gameOver, gameClear, started;
+let bricks, ball, paddle, keys;
+
+// パドル設定
+const PADDLE_H = 12;
+const PADDLE_SPEED = 7;
+
+// ブロック設定
+const BRICK_COLS = 10;
+const BRICK_ROWS = 5;
+const BRICK_W = 52;
+const BRICK_H = 18;
+const BRICK_PAD = 4;
+const BRICK_TOP = 50;
+const BRICK_LEFT = 14;
+
+const LEVEL_COLORS = [
+  ['#ff4466', '#ff6688'],
+  ['#ff8800', '#ffaa33'],
+  ['#ffdd00', '#ffee55'],
+  ['#44cc44', '#66ee66'],
+  ['#4488ff', '#66aaff'],
+];
+
+function initGame() {
+  score = 0;
+  lives = 3;
+  level = 1;
+  gameOver = false;
+  gameClear = false;
+  started = false;
+  keys = {};
+  createBricks();
+  createBall();
+  createPaddle();
+  document.getElementById('restartBtn').style.display = 'none';
+  document.getElementById('msg').textContent = 'スペースキーまたはクリックでスタート！';
+}
+
+function createPaddle() {
+  paddle = {
+    x: W / 2 - 50,
+    y: H - 30,
+    w: 100,
+    h: PADDLE_H,
+    dx: 0
+  };
+}
+
+function createBall() {
+  ball = {
+    x: W / 2,
+    y: H - 50,
+    r: 7,
+    speed: 4 + level * 0.5,
+    dx: (Math.random() > 0.5 ? 1 : -1) * (3 + level * 0.3),
+    dy: -(4 + level * 0.4),
+    attached: true
+  };
+}
+
+function createBricks() {
+  bricks = [];
+  for (let r = 0; r < BRICK_ROWS; r++) {
+    for (let c = 0; c < BRICK_COLS; c++) {
+      bricks.push({
+        x: BRICK_LEFT + c * (BRICK_W + BRICK_PAD),
+        y: BRICK_TOP + r * (BRICK_H + BRICK_PAD),
+        w: BRICK_W,
+        h: BRICK_H,
+        alive: true,
+        row: r,
+        col: c,
+        hp: (r < 2) ? 2 : 1,
+      });
+    }
+  }
+}
+
+// 入力
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if ((e.key === ' ' || e.key === 'ArrowUp') && !started && !gameOver && !gameClear) {
+    launchBall();
+  }
+});
+document.addEventListener('keyup', e => { keys[e.key] = false; });
+
+canvas.addEventListener('click', () => {
+  if (!started && !gameOver && !gameClear) launchBall();
+});
+
+canvas.addEventListener('mousemove', e => {
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  paddle.x = mx - paddle.w / 2;
+  clampPaddle();
+});
+
+function launchBall() {
+  ball.attached = false;
+  started = true;
+  document.getElementById('msg').textContent = '';
+}
+
+function clampPaddle() {
+  if (paddle.x < 0) paddle.x = 0;
+  if (paddle.x + paddle.w > W) paddle.x = W - paddle.w;
+}
+
+function update() {
+  if (gameOver || gameClear) return;
+
+  // パドル移動（キーボード）
+  if (keys['ArrowLeft'] || keys['a'] || keys['A']) paddle.x -= PADDLE_SPEED;
+  if (keys['ArrowRight'] || keys['d'] || keys['D']) paddle.x += PADDLE_SPEED;
+  clampPaddle();
+
+  if (!started || ball.attached) {
+    // ボールをパドルに追従
+    ball.x = paddle.x + paddle.w / 2;
+    ball.y = paddle.y - ball.r - 1;
+    return;
+  }
+
+  // ボール移動
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // 壁反射（左右）
+  if (ball.x - ball.r < 0) { ball.x = ball.r; ball.dx = Math.abs(ball.dx); }
+  if (ball.x + ball.r > W) { ball.x = W - ball.r; ball.dx = -Math.abs(ball.dx); }
+  // 天井
+  if (ball.y - ball.r < 0) { ball.y = ball.r; ball.dy = Math.abs(ball.dy); }
+
+  // パドル衝突
+  if (
+    ball.dy > 0 &&
+    ball.x > paddle.x && ball.x < paddle.x + paddle.w &&
+    ball.y + ball.r >= paddle.y && ball.y - ball.r < paddle.y + paddle.h
+  ) {
+    ball.y = paddle.y - ball.r;
+    // 当たり位置でX方向を変化
+    const hit = (ball.x - (paddle.x + paddle.w / 2)) / (paddle.w / 2);
+    const angle = hit * (Math.PI / 3); // -60°〜60°
+    const spd = Math.sqrt(ball.dx * ball.dx + ball.dy * ball.dy);
+    ball.dx = spd * Math.sin(angle);
+    ball.dy = -Math.abs(spd * Math.cos(angle));
+  }
+
+  // ブロック衝突
+  for (let b of bricks) {
+    if (!b.alive) continue;
+    if (
+      ball.x + ball.r > b.x && ball.x - ball.r < b.x + b.w &&
+      ball.y + ball.r > b.y && ball.y - ball.r < b.y + b.h
+    ) {
+      b.hp--;
+      if (b.hp <= 0) {
+        b.alive = false;
+        score += (b.row + 1) * 10;
+      } else {
+        score += 5;
+      }
+      updateHUD();
+
+      // 反射方向計算
+      const overlapL = (ball.x + ball.r) - b.x;
+      const overlapR = (b.x + b.w) - (ball.x - ball.r);
+      const overlapT = (ball.y + ball.r) - b.y;
+      const overlapB = (b.y + b.h) - (ball.y - ball.r);
+      const minH = Math.min(overlapL, overlapR);
+      const minV = Math.min(overlapT, overlapB);
+      if (minH < minV) ball.dx = -ball.dx;
+      else ball.dy = -ball.dy;
+      break;
+    }
+  }
+
+  // ボールが下に落ちた
+  if (ball.y - ball.r > H) {
+    lives--;
+    updateHUD();
+    if (lives <= 0) {
+      gameOver = true;
+      document.getElementById('msg').textContent = 'ゲームオーバー！ スコア: ' + score;
+      document.getElementById('restartBtn').style.display = 'inline-block';
+    } else {
+      document.getElementById('msg').textContent = 'ミス！ 残りライフ: ' + lives;
+      started = false;
+      ball.attached = true;
+      createBall();
+      setTimeout(() => {
+        if (!gameOver) document.getElementById('msg').textContent = 'スペースキーまたはクリックでスタート！';
+      }, 1500);
+    }
+  }
+
+  // 全ブロック破壊チェック
+  if (bricks.every(b => !b.alive)) {
+    level++;
+    if (level > 3) {
+      gameClear = true;
+      document.getElementById('msg').textContent = 'ゲームクリア！ 最終スコア: ' + score;
+      document.getElementById('restartBtn').style.display = 'inline-block';
+    } else {
+      document.getElementById('msg').textContent = 'レベル ' + level + ' スタート！';
+      started = false;
+      createBricks();
+      createBall();
+      ball.attached = true;
+      updateHUD();
+      setTimeout(() => {
+        if (!gameClear) document.getElementById('msg').textContent = 'スペースキーまたはクリックでスタート！';
+      }, 1500);
+    }
+  }
+}
+
+function updateHUD() {
+  document.getElementById('scoreVal').textContent = score;
+  document.getElementById('lifeVal').textContent = lives;
+  document.getElementById('levelVal').textContent = level;
+}
+
+// 描画
+function drawBricks() {
+  for (let b of bricks) {
+    if (!b.alive) continue;
+    const [c1, c2] = LEVEL_COLORS[b.row % LEVEL_COLORS.length];
+    const grad = ctx.createLinearGradient(b.x, b.y, b.x, b.y + b.h);
+    grad.addColorStop(0, b.hp > 1 ? '#ffffff' : c1);
+    grad.addColorStop(1, b.hp > 1 ? c1 : c2);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.roundRect(b.x + 1, b.y + 1, b.w - 2, b.h - 2, 4);
+    ctx.fill();
+    // HP2のブロックは枠を光らせる
+    if (b.hp > 1) {
+      ctx.strokeStyle = '#ffffff88';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  }
+}
+
+function drawPaddle() {
+  const grad = ctx.createLinearGradient(paddle.x, paddle.y, paddle.x, paddle.y + paddle.h);
+  grad.addColorStop(0, '#00e5ff');
+  grad.addColorStop(1, '#0077aa');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.roundRect(paddle.x, paddle.y, paddle.w, paddle.h, 6);
+  ctx.fill();
+  // グロー
+  ctx.shadowColor = '#00e5ff';
+  ctx.shadowBlur = 12;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function drawBall() {
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+  ctx.fillStyle = '#ffffff';
+  ctx.shadowColor = '#ffffff';
+  ctx.shadowBlur = 15;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+function drawOverlay() {
+  if (gameOver || gameClear) {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 40px Segoe UI';
+    ctx.fillStyle = gameOver ? '#ff4466' : '#00e5ff';
+    ctx.shadowColor = ctx.fillStyle;
+    ctx.shadowBlur = 20;
+    ctx.fillText(gameOver ? 'GAME OVER' : 'CLEAR!', W / 2, H / 2 - 20);
+    ctx.shadowBlur = 0;
+    ctx.font = '22px Segoe UI';
+    ctx.fillStyle = '#ffd700';
+    ctx.fillText('スコア: ' + score, W / 2, H / 2 + 25);
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // 背景グリッド
+  ctx.strokeStyle = '#ffffff08';
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 30) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 30) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  drawBricks();
+  drawPaddle();
+  drawBall();
+  drawOverlay();
+}
+
+function gameLoop() {
+  update();
+  draw();
+  requestAnimationFrame(gameLoop);
+}
+
+function restartGame() {
+  initGame();
+  updateHUD();
+}
+
+// 起動
+initGame();
+updateHUD();
+gameLoop();
+</script>
+</body>
+</html>
